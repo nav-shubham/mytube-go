@@ -1,0 +1,39 @@
+version: "3"
+
+env:
+  PATH: "{{.HOME}}/go/bin:{{.HOME}}/.local/bin:{{.PATH}}"
+
+tasks:
+  gen:
+    desc: Generate Go database code from SQL with sqlc
+    cmds:
+      - sqlc generate
+
+  check:
+    desc: Format check, vet, staticcheck, and Go tests (no release build)
+    cmds:
+      - |
+        UNFORMATTED="$(gofumpt -l .)"
+        if [ -n "$UNFORMATTED" ]; then
+          echo "Unformatted files (run 'gofumpt -w .'):"
+          echo "$UNFORMATTED"
+          exit 1
+        fi
+      - go vet ./...
+      - staticcheck ./...
+      - CGO_ENABLED=0 go test -count=1 ./...
+
+  fmt:
+    desc: Format Go files with gofumpt
+    cmds:
+      - gofumpt -w .
+
+  dev:
+    desc: Run Go API (air) and SvelteKit Vite dev server with API proxy
+    cmds:
+      - |
+        set -e
+        trap 'kill 0' INT TERM EXIT
+        air -c .air.toml &
+        npm --prefix web run dev -- --host 127.0.0.1 --port 5173 &
+        wait

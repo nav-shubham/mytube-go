@@ -1,0 +1,28 @@
+# Secrets & data (never commit)
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+data/
+
+# Go build artifacts
+/tmp/
+/bin/
+/mytube
+/mytube.exe
+*.test
+coverage.out
+
+# Frontend build (keep placeholder web/build/index.html)
+web/node_modules/
+web/.svelte-kit/
+web/build/*
+!web/build/index.html
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
