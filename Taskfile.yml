@@ -32,8 +32,10 @@ tasks:
     desc: Run Go API (air) and SvelteKit Vite dev server with API proxy
     cmds:
       - |
-        set -e
-        trap 'kill 0' INT TERM EXIT
-        air -c .air.toml &
-        npm --prefix web run dev -- --host 127.0.0.1 --port 5173 &
-        wait
+        bash -c '
+          set -e
+          trap "kill 0 2>/dev/null || true" INT TERM EXIT
+          air -c .air.toml &
+          npm --prefix web run dev -- --host 127.0.0.1 --port 5173 &
+          wait
+        '
