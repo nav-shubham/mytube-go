@@ -101,3 +101,79 @@ export interface WatchStateResponse {
 	progress_seconds: number;
 	updated_at: string;
 }
+
+export interface SyncStatus {
+	is_syncing: boolean;
+	last_synced_at: string;
+	last_error: string;
+	quota_exceeded: boolean;
+	current_item: string;
+	progress_message: string;
+	has_api_key: boolean;
+	refresh_minutes: number;
+}
+
+export interface BackfillStatus {
+	enabled: boolean;
+	status: string;
+	is_running: boolean;
+	is_paused: boolean;
+	quota_exceeded: boolean;
+	quota_used_today: number;
+	quota_limit: number;
+	current_item: string;
+	progress_message: string;
+	seconds_to_next_batch: number;
+	summary: {
+		total_items: number;
+		done_items: number;
+		pending_items: number;
+		error_items: number;
+	};
+}
+
+export interface Synonym {
+	id: number;
+	term: string;
+	alias: string;
+}
+
+export interface SearchResult extends VideoItem {
+	score: number;
+	match_reason: string;
+	match_reasons: string[];
+	matched_tokens: string[];
+	highlight_tokens: string[];
+}
+
+export interface SearchResponse {
+	results: SearchResult[];
+	total: number;
+	page: number;
+	limit: number;
+	has_more: boolean;
+	did_you_mean?: string;
+	auto_corrected: boolean;
+	corrected_query?: string;
+	original_query?: string;
+	ignored_tokens: string[];
+	indexing_in_progress: boolean;
+}
+
+export interface SearchSuggestion {
+	type: 'channel' | 'playlist' | 'history';
+	id?: string;
+	title: string;
+	subtitle?: string;
+	thumbnail?: string;
+}
+
+export interface SmartAddResponse {
+	ambiguous?: boolean;
+	type?: 'channel' | 'playlist' | 'video';
+	video_id?: string;
+	playlist_id?: string;
+	message?: string;
+	already_added?: boolean;
+	error?: string;
+}

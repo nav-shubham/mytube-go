@@ -1,17 +1,21 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
+		addSavedSearch,
+		deleteSavedSearch,
 		fetchChannels,
 		fetchPlaylists,
 		fetchSavedSearches,
 		fetchSavedVideos,
 		fetchVideos,
+		searchLibrary,
 		setWatchLater,
 		updateWatchState
 	} from '$lib/api';
-	import { formatDuration, formatRelativeTime } from '$lib/format';
-	import type { Channel, Playlist, SavedSearch, VideoItem } from '$lib/types';
+	import { formatDuration, formatRelativeTime, splitHighlights } from '$lib/format';
+	import type { Channel, Playlist, SavedSearch, SearchResult, VideoItem } from '$lib/types';
 
 	let channels = $state<Channel[]>([]);
 	let playlists = $state<Playlist[]>([]);
@@ -19,7 +23,7 @@
 	let savedCount = $state(0);
 	let watchLaterCount = $state(0);
 
-	let videos = $state<VideoItem[]>([]);
+	let videos = $state<(VideoItem | SearchResult)[]>([]);
 	let total = $state(0);
 	let currentPage = $state(1);
 	let hasMore = $state(false);
@@ -35,6 +39,16 @@
 	let includeShorts = $state(false);
 	let dateRange = $state<'all' | 'today' | 'week' | 'month'>('all');
 	let playlistSort = $state<'playlist' | 'newest'>('playlist');
+
+	// Smart search state
+	let searchQuery = $state('');
+	let searchSort = $state<'relevance' | 'newest' | 'oldest' | 'longest'>('relevance');
+	let didYouMean = $state('');
+	let autoCorrected = $state(false);
+	let correctedQuery = $state('');
+	let originalQuery = $state('');
+	let ignoredTokens = $state<string[]>([]);
+	let indexingInProgress = $state(false);
 
 	let showPlaylists = $state(true);
 	let showChannels = $state(true);
@@ -52,6 +66,7 @@
 	});
 
 	const activeHeading = $derived.by(() => {
+		if (searchQuery) return '';
 		if (watchLaterOnly) return 'Watch Later';
 		if (source === 'saved') return 'Saved Videos';
 		if (playlistId) {
@@ -93,13 +108,31 @@
 		errorMsg = '';
 		const nextPage = reset ? 1 : currentPage + 1;
 		try {
-			const res = await fetchVideos(buildParams(nextPage));
-			videos = reset ? res.videos : [...videos, ...res.videos];
-			total = res.total;
-			currentPage = res.page;
-			hasMore = res.has_more;
-			if (watchLaterOnly) {
-				watchLaterCount = res.total;
+			if (searchQuery.trim()) {
+				const res = await searchLibrary(searchQuery.trim(), searchSort, nextPage, 24);
+				videos = reset ? res.results : [...videos, ...res.results];
+				total = res.total;
+				currentPage = res.page;
+				hasMore = res.has_more;
+				didYouMean = res.did_you_mean ?? '';
+				autoCorrected = res.auto_corrected;
+				correctedQuery = res.corrected_query ?? '';
+				originalQuery = res.original_query ?? '';
+				ignoredTokens = res.ignored_tokens ?? [];
+				indexingInProgress = res.indexing_in_progress;
+			} else {
+				const res = await fetchVideos(buildParams(nextPage));
+				videos = reset ? res.videos : [...videos, ...res.videos];
+				total = res.total;
+				currentPage = res.page;
+				hasMore = res.has_more;
+				didYouMean = '';
+				autoCorrected = false;
+				ignoredTokens = [];
+				indexingInProgress = false;
+				if (watchLaterOnly) {
+					watchLaterCount = res.total;
+				}
 			}
 		} catch (err) {
 			errorMsg = err instanceof Error ? err.message : 'Failed to load videos';
@@ -127,17 +160,20 @@
 		}
 	}
 
-	function selectAll() {
+	function clearFiltersAndSearch() {
+		searchQuery = '';
 		channelId = null;
 		playlistId = null;
 		groupName = null;
 		watchLaterOnly = false;
 		source = 'all';
 		sidebarOpen = false;
+		if (page.url.search) goto('/', { replaceState: true });
 		loadVideos(true);
 	}
 
 	function selectSaved() {
+		searchQuery = '';
 		channelId = null;
 		playlistId = null;
 		groupName = null;
@@ -148,6 +184,7 @@
 	}
 
 	function selectWatchLater() {
+		searchQuery = '';
 		channelId = null;
 		playlistId = null;
 		groupName = null;
@@ -158,6 +195,7 @@
 	}
 
 	function selectChannel(id: string) {
+		searchQuery = '';
 		channelId = id;
 		playlistId = null;
 		groupName = null;
@@ -168,6 +206,7 @@
 	}
 
 	function selectPlaylist(id: string) {
+		searchQuery = '';
 		playlistId = id;
 		channelId = null;
 		groupName = null;
@@ -178,6 +217,7 @@
 	}
 
 	function selectGroup(group: string) {
+		searchQuery = '';
 		groupName = group;
 		channelId = null;
 		playlistId = null;
@@ -188,12 +228,41 @@
 	}
 
 	function selectSource(next: 'all' | 'channels' | 'playlists' | 'saved') {
+		searchQuery = '';
 		source = next;
 		channelId = null;
 		playlistId = null;
 		groupName = null;
 		watchLaterOnly = false;
 		loadVideos(true);
+	}
+
+	function runSearch(q: string) {
+		searchQuery = q;
+		goto(`/?q=${encodeURIComponent(q)}`);
+	}
+
+	async function handleSaveSearch() {
+		const q = searchQuery.trim();
+		if (!q) return;
+		const name = window.prompt('Name this saved search:', q);
+		if (!name || !name.trim()) return;
+		try {
+			const res = await addSavedSearch(name.trim(), q);
+			savedSearches = [res.saved_search, ...savedSearches];
+		} catch (err) {
+			errorMsg = err instanceof Error ? err.message : 'Failed to save search';
+		}
+	}
+
+	async function handleDeleteSavedSearch(event: MouseEvent, id: string) {
+		event.stopPropagation();
+		try {
+			await deleteSavedSearch(id);
+			savedSearches = savedSearches.filter((s) => s.id !== id);
+		} catch (err) {
+			console.error(err);
+		}
 	}
 
 	async function toggleWatchLaterCard(event: MouseEvent, video: VideoItem) {
@@ -240,32 +309,48 @@
 		return Math.min(100, Math.round((video.progress_seconds / video.duration_seconds) * 100));
 	}
 
-	onMount(() => {
+	function getReasons(video: VideoItem | SearchResult): string[] {
+		return 'match_reasons' in video ? video.match_reasons : [];
+	}
+
+	function getHighlightTokens(video: VideoItem | SearchResult): string[] {
+		return 'highlight_tokens' in video ? video.highlight_tokens : [];
+	}
+
+	function reasonClass(r: string): string {
+		return `reason-${r.toLowerCase().replace(/\s+/g, '-')}`;
+	}
+
+	let lastURLKey = '';
+	$effect(() => {
 		const sp = page.url.searchParams;
-		if (sp.has('channel')) {
-			channelId = sp.get('channel');
-			source = 'channels';
-		}
-		if (sp.has('playlist') || sp.has('list')) {
-			playlistId = sp.get('playlist') || sp.get('list');
-			source = 'playlists';
-		}
-		if (sp.has('source')) {
+		const key = sp.toString();
+		if (key === lastURLKey) return;
+		lastURLKey = key;
+
+		searchQuery = sp.get('q') ?? '';
+		channelId = sp.get('channel');
+		playlistId = sp.get('playlist') || sp.get('list');
+		if (channelId) source = 'channels';
+		else if (playlistId) source = 'playlists';
+		else {
 			const s = sp.get('source')?.toLowerCase();
-			if (s === 'channels' || s === 'playlists' || s === 'saved' || s === 'all') {
-				source = s;
-			}
+			if (s === 'channels' || s === 'playlists' || s === 'saved' || s === 'all') source = s;
+			else source = 'all';
 		}
-		if (sp.get('watch_later') === '1') watchLaterOnly = true;
-		if (sp.get('unwatched') === '1') unwatchedOnly = true;
-		if (sp.get('shorts') === '1') includeShorts = true;
-		loadSidebar();
+		watchLaterOnly = sp.get('watch_later') === '1';
+		unwatchedOnly = sp.get('unwatched') === '1';
+		includeShorts = sp.get('shorts') === '1';
 		loadVideos(true);
+	});
+
+	onMount(() => {
+		loadSidebar();
 	});
 </script>
 
 <svelte:head>
-	<title>MyTube — Home</title>
+	<title>{searchQuery ? `Search: ${searchQuery} — MyTube` : 'MyTube — Home'}</title>
 </svelte:head>
 
 <div class="app-layout">
@@ -274,15 +359,15 @@
 			<button
 				class={[
 					'nav-item',
-					{ active: !watchLaterOnly && source === 'all' && !channelId && !playlistId && !groupName }
+					{ active: !searchQuery && !watchLaterOnly && source === 'all' && !channelId && !playlistId && !groupName }
 				]}
-				onclick={selectAll}
+				onclick={clearFiltersAndSearch}
 			>
 				<svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" /></svg>
 				<span class="nav-item-title">All Videos</span>
 			</button>
 
-			<button class={['nav-item', { active: source === 'saved' && !watchLaterOnly }]} onclick={selectSaved}>
+			<button class={['nav-item', { active: source === 'saved' && !watchLaterOnly && !searchQuery }]} onclick={selectSaved}>
 				<svg viewBox="0 0 24 24">
 					<path d="M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2zm0 15l-5-2.18L7 18V5h10v13z" />
 				</svg>
@@ -290,7 +375,7 @@
 				{#if savedCount > 0}<span class="nav-badge">{savedCount}</span>{/if}
 			</button>
 
-			<button class={['nav-item', { active: watchLaterOnly }]} onclick={selectWatchLater}>
+			<button class={['nav-item', { active: watchLaterOnly && !searchQuery }]} onclick={selectWatchLater}>
 				<svg viewBox="0 0 24 24">
 					<path
 						d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z"
@@ -305,8 +390,22 @@
 			<div class="nav-section">
 				<div class="nav-section-title"><span>Saved Searches</span></div>
 				{#each savedSearches as ss (ss.id)}
-					<div class="nav-item">
-						<span class="nav-item-title">{ss.name}</span>
+					<div class={['nav-item', { active: searchQuery === ss.query }]} style="padding-right: 4px;">
+						<button
+							style="flex: 1; min-width: 0; border: none; background: none; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+							onclick={() => runSearch(ss.query)}
+							title={ss.query}
+						>
+							{ss.name}
+						</button>
+						<button
+							class="btn-icon"
+							style="width: 24px; height: 24px; font-size: 14px;"
+							title="Delete saved search"
+							onclick={(e) => handleDeleteSavedSearch(e, ss.id)}
+						>
+							&times;
+						</button>
 					</div>
 				{/each}
 			</div>
@@ -320,7 +419,7 @@
 			{#if showPlaylists}
 				{#each playlists as pl (pl.id)}
 					<button
-						class={['nav-item', { active: playlistId === pl.id }]}
+						class={['nav-item', { active: playlistId === pl.id && !searchQuery }]}
 						onclick={() => selectPlaylist(pl.id)}
 					>
 						{#if pl.thumbnail}
@@ -348,7 +447,7 @@
 					</button>
 					{#each list as ch (ch.id)}
 						<button
-							class={['nav-item', { active: channelId === ch.id }]}
+							class={['nav-item', { active: channelId === ch.id && !searchQuery }]}
 							onclick={() => selectChannel(ch.id)}
 						>
 							{#if ch.thumbnail}
@@ -366,84 +465,126 @@
 	</aside>
 
 	<section class="app-content">
-		<div class="filter-bar">
-			<div class="filter-group">
-				<button class={['chip-btn', { active: source === 'all' && !watchLaterOnly }]} onclick={() => selectSource('all')}>
-					All Sources
-				</button>
-				<button class={['chip-btn', { active: source === 'channels' && !watchLaterOnly }]} onclick={() => selectSource('channels')}>
-					Channels
-				</button>
-				<button class={['chip-btn', { active: source === 'playlists' && !watchLaterOnly }]} onclick={() => selectSource('playlists')}>
-					Playlists
-				</button>
-				<button class={['chip-btn', { active: source === 'saved' && !watchLaterOnly }]} onclick={() => selectSource('saved')}>
-					Saved Videos
-				</button>
-			</div>
-
-			<div class="filter-group">
-				{#each ['all', 'today', 'week', 'month'] as r (r)}
-					<button
-						class={['chip-btn', { active: dateRange === r }]}
-						onclick={() => {
-							dateRange = r as 'all' | 'today' | 'week' | 'month';
-							loadVideos(true);
-						}}
-					>
-						{r === 'all' ? 'All Time' : r === 'today' ? 'Today' : r === 'week' ? 'This Week' : 'This Month'}
-					</button>
-				{/each}
-			</div>
-
-			{#if playlistId}
+		{#if !searchQuery}
+			<div class="filter-bar">
 				<div class="filter-group">
-					<button
-						class={['chip-btn', { active: playlistSort === 'playlist' }]}
-						onclick={() => {
-							playlistSort = 'playlist';
-							loadVideos(true);
-						}}
-					>
-						Playlist Order
+					<button class={['chip-btn', { active: source === 'all' && !watchLaterOnly }]} onclick={() => selectSource('all')}>
+						All Sources
 					</button>
-					<button
-						class={['chip-btn', { active: playlistSort === 'newest' }]}
-						onclick={() => {
-							playlistSort = 'newest';
-							loadVideos(true);
-						}}
-					>
-						Newest First
+					<button class={['chip-btn', { active: source === 'channels' && !watchLaterOnly }]} onclick={() => selectSource('channels')}>
+						Channels
+					</button>
+					<button class={['chip-btn', { active: source === 'playlists' && !watchLaterOnly }]} onclick={() => selectSource('playlists')}>
+						Playlists
+					</button>
+					<button class={['chip-btn', { active: source === 'saved' && !watchLaterOnly }]} onclick={() => selectSource('saved')}>
+						Saved Videos
 					</button>
 				</div>
-			{/if}
 
-			<div class="filter-group">
-				<label class="toggle-label">
-					<input
-						type="checkbox"
-						bind:checked={unwatchedOnly}
-						onchange={() => loadVideos(true)}
-					/>
-					<span>Unwatched only</span>
-				</label>
-				<label class="toggle-label">
-					<input
-						type="checkbox"
-						bind:checked={includeShorts}
-						onchange={() => loadVideos(true)}
-					/>
-					<span>Show Shorts</span>
-				</label>
+				<div class="filter-group">
+					{#each ['all', 'today', 'week', 'month'] as r (r)}
+						<button
+							class={['chip-btn', { active: dateRange === r }]}
+							onclick={() => {
+								dateRange = r as 'all' | 'today' | 'week' | 'month';
+								loadVideos(true);
+							}}
+						>
+							{r === 'all' ? 'All Time' : r === 'today' ? 'Today' : r === 'week' ? 'This Week' : 'This Month'}
+						</button>
+					{/each}
+				</div>
+
+				{#if playlistId}
+					<div class="filter-group">
+						<button
+							class={['chip-btn', { active: playlistSort === 'playlist' }]}
+							onclick={() => {
+								playlistSort = 'playlist';
+								loadVideos(true);
+							}}
+						>
+							Playlist Order
+						</button>
+						<button
+							class={['chip-btn', { active: playlistSort === 'newest' }]}
+							onclick={() => {
+								playlistSort = 'newest';
+								loadVideos(true);
+							}}
+						>
+							Newest First
+						</button>
+					</div>
+				{/if}
+
+				<div class="filter-group">
+					<label class="toggle-label">
+						<input type="checkbox" bind:checked={unwatchedOnly} onchange={() => loadVideos(true)} />
+						<span>Unwatched only</span>
+					</label>
+					<label class="toggle-label">
+						<input type="checkbox" bind:checked={includeShorts} onchange={() => loadVideos(true)} />
+						<span>Show Shorts</span>
+					</label>
+				</div>
 			</div>
-		</div>
+		{:else}
+			<div class="search-meta-banner">
+				<div class="search-meta-top">
+					<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+						<span style="font-weight: 600;">
+							{total.toLocaleString()} result{total === 1 ? '' : 's'} for "{searchQuery}"
+						</span>
+						<button class="btn-pill" style="padding: 3px 10px; font-size: 0.78rem;" onclick={handleSaveSearch}>
+							Save this search
+						</button>
+						<button class="btn-pill" style="padding: 3px 10px; font-size: 0.78rem;" onclick={clearFiltersAndSearch}>
+							Clear &times;
+						</button>
+					</div>
+					<div style="display: flex; align-items: center; gap: 8px;">
+						<span style="font-size: 0.82rem; color: var(--text-secondary);">Sort:</span>
+						<select
+							class="form-input"
+							style="padding: 4px 8px; font-size: 0.82rem;"
+							bind:value={searchSort}
+							onchange={() => loadVideos(true)}
+						>
+							<option value="relevance">Best Match</option>
+							<option value="newest">Newest First</option>
+							<option value="oldest">Oldest First</option>
+							<option value="longest">Longest First</option>
+						</select>
+					</div>
+				</div>
+
+				{#if autoCorrected && correctedQuery}
+					<div class="search-notice">
+						Showing results for <strong>{correctedQuery}</strong>. Search instead for
+						<button class="link-btn" onclick={() => runSearch(`"${originalQuery}"`)}>{originalQuery}</button>.
+					</div>
+				{/if}
+				{#if didYouMean && !autoCorrected}
+					<div class="search-notice">
+						Did you mean: <button class="link-btn" onclick={() => runSearch(didYouMean)}>{didYouMean}</button>?
+					</div>
+				{/if}
+				{#if ignoredTokens.length > 0}
+					<div class="search-notice">Ignored unrecognized words: {ignoredTokens.join(', ')}</div>
+				{/if}
+				{#if indexingInProgress}
+					<div class="search-notice">Some videos are still being indexed; results may be incomplete.</div>
+				{/if}
+			</div>
+		{/if}
 
 		{#if activeHeading}
 			<div class="active-filter-heading">
 				<h2>{activeHeading}</h2>
 				<span style="color: var(--text-muted); font-size: 0.85rem;">({total.toLocaleString()})</span>
-				<button class="btn-pill" style="padding: 2px 10px; font-size: 0.76rem;" onclick={selectAll}>
+				<button class="btn-pill" style="padding: 2px 10px; font-size: 0.76rem;" onclick={clearFiltersAndSearch}>
 					Clear filter &times;
 				</button>
 			</div>
@@ -455,11 +596,15 @@
 
 		<div class="video-grid">
 			{#if loading && videos.length === 0}
-				<div class="empty-state">Loading videos...</div>
+				<div class="empty-state">{searchQuery ? 'Searching library...' : 'Loading videos...'}</div>
 			{:else if videos.length === 0}
 				<div class="empty-state">
-					<h3>No videos found</h3>
-					<p>Try switching source filters, date range, or turning off unwatched-only.</p>
+					<h3>{searchQuery ? 'No matching videos found' : 'No videos found'}</h3>
+					<p>
+						{searchQuery
+							? 'Try fewer keywords, Hinglish/Devanagari terms, or inline filters like channel:name, unwatched, duration:>30m.'
+							: 'Try switching source filters, date range, or turning off unwatched-only.'}
+					</p>
 				</div>
 			{:else}
 				{#each videos as video (video.id)}
@@ -531,8 +676,19 @@
 								{/if}
 							</button>
 							<div class="video-meta">
+								{#if getReasons(video).length > 0}
+									<div style="display: flex; gap: 4px; flex-wrap: wrap;">
+										{#each getReasons(video).slice(0, 2) as r (r)}
+											<span class={['badge-reason', reasonClass(r)]}>{r}</span>
+										{/each}
+									</div>
+								{/if}
 								<a href={watchHref(video.id)}>
-									<h3 class="video-title" title={video.title}>{video.title}</h3>
+									<h3 class="video-title" title={video.title}>
+										{#each splitHighlights(video.title, getHighlightTokens(video)) as part, i (i)}
+											{#if part.match}<mark class="hl">{part.text}</mark>{:else}{part.text}{/if}
+										{/each}
+									</h3>
 								</a>
 								<button class="video-channel" onclick={() => selectChannel(video.channel_id)}>
 									{video.channel_title}

@@ -53,3 +53,34 @@ export function splitAutolinks(text: string): TextPart[] {
 	}
 	return parts;
 }
+
+export interface HighlightPart {
+	text: string;
+	match: boolean;
+}
+
+export function splitHighlights(text: string, tokens?: string[]): HighlightPart[] {
+	if (!text) return [];
+	const clean = (tokens ?? []).map((t) => t.trim()).filter((t) => t.length >= 2);
+	if (clean.length === 0) return [{ text, match: false }];
+
+	const escaped = clean.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+	const re = new RegExp(`(${escaped.join('|')})`, 'gi');
+	const lowSet = new Set(clean.map((t) => t.toLowerCase()));
+
+	const parts: HighlightPart[] = [];
+	let last = 0;
+	for (const m of text.matchAll(re)) {
+		const idx = m.index ?? 0;
+		if (idx > last) {
+			parts.push({ text: text.slice(last, idx), match: false });
+		}
+		const seg = m[0];
+		parts.push({ text: seg, match: lowSet.has(seg.toLowerCase()) });
+		last = idx + seg.length;
+	}
+	if (last < text.length) {
+		parts.push({ text: text.slice(last), match: false });
+	}
+	return parts;
+}

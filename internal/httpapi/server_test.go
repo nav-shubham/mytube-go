@@ -38,7 +38,11 @@ func TestAPIAndSPAFallback(t *testing.T) {
 		"_app/immutable/a.js": {Data: []byte("console.log('ok')")},
 	}
 
-	h := httpapi.New(config.Config{Port: 5000, ShortsMaxSeconds: 60}, d, staticFS)
+	h := httpapi.New(httpapi.Deps{
+		Config: config.Config{Port: 5000, ShortsMaxSeconds: 60},
+		DB:     d,
+		Static: staticFS,
+	})
 
 	// Referrer-Policy header + SPA fallback on /watch/vid1 and /channels.
 	for _, path := range []string{"/", "/watch/vid1", "/channels"} {

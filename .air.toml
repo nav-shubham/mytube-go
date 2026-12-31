@@ -3,8 +3,7 @@ tmp_dir = "tmp"
 
 [build]
   cmd = "CGO_ENABLED=0 go build -o ./tmp/mytube ./cmd/mytube"
-  bin = "tmp/mytube"
-  full_bin = "./tmp/mytube serve"
+  entrypoint = ["./tmp/mytube", "serve"]
   include_ext = ["go", "sql", "html"]
   exclude_dir = ["tmp", "web/node_modules", "web/.svelte-kit", ".git"]
   exclude_regex = ["_test\\.go$"]

@@ -17,21 +17,47 @@ import (
 	"github.com/nav-shubham/mytube-go/internal/config"
 	"github.com/nav-shubham/mytube-go/internal/db"
 	"github.com/nav-shubham/mytube-go/internal/db/sqlcdb"
+	"github.com/nav-shubham/mytube-go/internal/search"
+	syncmgr "github.com/nav-shubham/mytube-go/internal/sync"
+	"github.com/nav-shubham/mytube-go/internal/youtube"
 )
+
+// Deps bundles optional background services used by HTTP handlers.
+type Deps struct {
+	Config   config.Config
+	DB       *db.DB
+	Static   fs.FS
+	YouTube  *youtube.Client
+	Sync     *syncmgr.SyncManager
+	Backfill *syncmgr.BackfillManager
+	Search   *search.Manager
+}
 
 // Server serves HTTP API routes and static SPA files.
 type Server struct {
-	cfg    config.Config
-	db     *db.DB
-	static fs.FS
+	cfg      config.Config
+	db       *db.DB
+	static   fs.FS
+	yt       *youtube.Client
+	sync     *syncmgr.SyncManager
+	backfill *syncmgr.BackfillManager
+	search   *search.Manager
 }
 
 // New constructs a Server with its HTTP handler ready to serve.
-func New(cfg config.Config, database *db.DB, staticFS fs.FS) http.Handler {
+func New(deps Deps) http.Handler {
+	srch := deps.Search
+	if srch == nil {
+		srch = search.NewManager(deps.DB)
+	}
 	s := &Server{
-		cfg:    cfg,
-		db:     database,
-		static: staticFS,
+		cfg:      deps.Config,
+		db:       deps.DB,
+		static:   deps.Static,
+		yt:       deps.YouTube,
+		sync:     deps.Sync,
+		backfill: deps.Backfill,
+		search:   srch,
 	}
 
 	mux := http.NewServeMux()
@@ -39,13 +65,52 @@ func New(cfg config.Config, database *db.DB, staticFS fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/config", s.handleConfig)
 	mux.HandleFunc("GET /api/videos", s.handleListVideos)
 	mux.HandleFunc("GET /api/videos/{id}", s.handleVideoDetail)
+
+	// Channels
 	mux.HandleFunc("GET /api/channels", s.handleListChannels)
+	mux.HandleFunc("POST /api/channels", s.handleAddChannel)
+	mux.HandleFunc("PATCH /api/channels/{id}", s.handleUpdateChannel)
+	mux.HandleFunc("DELETE /api/channels/{id}", s.handleDeleteChannel)
+	mux.HandleFunc("POST /api/channels/{id}/backfill", s.handlePrioritizeChannelBackfill)
+
+	// Playlists
 	mux.HandleFunc("GET /api/playlists", s.handleListPlaylists)
+	mux.HandleFunc("POST /api/playlists", s.handleAddPlaylist)
+	mux.HandleFunc("PATCH /api/playlists/{id}", s.handleUpdatePlaylist)
+	mux.HandleFunc("DELETE /api/playlists/{id}", s.handleDeletePlaylist)
+	mux.HandleFunc("POST /api/playlists/{id}/sync", s.handleSyncPlaylist)
+	mux.HandleFunc("POST /api/playlists/{id}/backfill", s.handlePrioritizePlaylistBackfill)
+
+	// Saved single videos
 	mux.HandleFunc("GET /api/saved-videos", s.handleListSavedVideos)
+	mux.HandleFunc("POST /api/saved-videos", s.handleAddSavedVideo)
+	mux.HandleFunc("DELETE /api/saved-videos/{id}", s.handleRemoveSavedVideo)
+
+	// Smart add & sync & backfill
+	mux.HandleFunc("POST /api/add", s.handleSmartAdd)
+	mux.HandleFunc("POST /api/sync", s.handleSyncAll)
+	mux.HandleFunc("POST /api/sync/{id}", s.handleSyncChannel)
+	mux.HandleFunc("GET /api/sync/status", s.handleSyncStatus)
+	mux.HandleFunc("GET /api/backfill/status", s.handleBackfillStatus)
+	mux.HandleFunc("POST /api/backfill/pause", s.handleBackfillPause)
+	mux.HandleFunc("POST /api/backfill/resume", s.handleBackfillResume)
+
+	// Search, synonyms & saved searches
+	mux.HandleFunc("GET /api/search", s.handleSearch)
+	mux.HandleFunc("GET /api/search/suggest", s.handleSearchSuggest)
+	mux.HandleFunc("GET /api/search/status", s.handleSearchStatus)
+	mux.HandleFunc("GET /api/synonyms", s.handleListSynonyms)
+	mux.HandleFunc("POST /api/synonyms", s.handleAddSynonym)
+	mux.HandleFunc("DELETE /api/synonyms/{id}", s.handleDeleteSynonym)
 	mux.HandleFunc("GET /api/saved-searches", s.handleListSavedSearches)
+	mux.HandleFunc("POST /api/saved-searches", s.handleAddSavedSearch)
+	mux.HandleFunc("DELETE /api/saved-searches/{id}", s.handleDeleteSavedSearch)
+
+	// Watch state & watch later
 	mux.HandleFunc("POST /api/watch/{id}", s.handleSetWatchState)
 	mux.HandleFunc("POST /api/watch-later/{id}", s.handleAddWatchLater)
 	mux.HandleFunc("DELETE /api/watch-later/{id}", s.handleRemoveWatchLater)
+
 	mux.HandleFunc("/api/", s.handleAPINotFound)
 	mux.Handle("/", s.spaHandler())
 
@@ -72,6 +137,10 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+func decodeJSON(r *http.Request, out any) error {
+	return json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(out)
+}
+
 func (s *Server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {
 	writeError(w, http.StatusNotFound, "API endpoint not found")
 }
@@ -81,8 +150,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
+	hasKey := s.cfg.HasAPIKey()
+	if s.yt != nil {
+		hasKey = s.yt.HasAPIKey()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"has_api_key":                  s.cfg.HasAPIKey(),
+		"has_api_key":                  hasKey,
 		"refresh_minutes":              s.cfg.RefreshMinutes,
 		"shorts_max_seconds":           s.cfg.ShortsMaxSeconds,
 		"backfill_enabled":             s.cfg.BackfillEnabled,
@@ -214,23 +287,13 @@ func (s *Server) handleListSavedVideos(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"saved_videos": saved})
 }
 
-func (s *Server) handleListSavedSearches(w http.ResponseWriter, r *http.Request) {
-	searches, err := s.db.Queries.ListSavedSearches(r.Context())
-	if err != nil {
-		log.Printf("list saved searches failed: %v", err)
-		writeError(w, http.StatusInternalServerError, "Failed to load saved searches")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"saved_searches": searches})
-}
-
 func (s *Server) handleSetWatchState(w http.ResponseWriter, r *http.Request) {
 	videoID := r.PathValue("id")
 	var req struct {
 		Watched         *bool  `json:"watched"`
 		ProgressSeconds *int64 `json:"progress_seconds"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "Invalid JSON body")
 		return
 	}

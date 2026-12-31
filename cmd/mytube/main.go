@@ -16,6 +16,9 @@ import (
 	"github.com/nav-shubham/mytube-go/internal/db"
 	"github.com/nav-shubham/mytube-go/internal/httpapi"
 	"github.com/nav-shubham/mytube-go/internal/importer"
+	"github.com/nav-shubham/mytube-go/internal/search"
+	syncmgr "github.com/nav-shubham/mytube-go/internal/sync"
+	"github.com/nav-shubham/mytube-go/internal/youtube"
 	"github.com/nav-shubham/mytube-go/web"
 )
 
@@ -92,14 +95,44 @@ func runServe(args []string) error {
 		}
 	}()
 
+	ytClient := youtube.NewClient(cfg.YouTubeAPIKey, func(units int64) {
+		_ = database.RecordQuotaUsage(context.Background(), units)
+	})
+	searchMgr := search.NewManager(database)
+	syncMgr := syncmgr.NewSyncManager(database, ytClient, cfg.RefreshMinutes, int64(cfg.ShortsMaxSeconds), func() {
+		searchMgr.TriggerIndex()
+	})
+	backfillMgr := syncmgr.NewBackfillManager(database, ytClient, syncmgr.BackfillConfig{
+		Enabled:           cfg.BackfillEnabled,
+		PagesPerBatch:     cfg.BackfillPagesPerBatch,
+		DelaySeconds:      cfg.BackfillDelaySeconds,
+		BatchPauseSeconds: cfg.BackfillBatchPauseSeconds,
+		DailyQuota:        int64(cfg.BackfillDailyQuota),
+		ShortsMaxSeconds:  int64(cfg.ShortsMaxSeconds),
+	}, func() {
+		searchMgr.TriggerIndex()
+	})
+
+	searchMgr.Start(ctx)
+	syncMgr.Start(ctx)
+	backfillMgr.Start(ctx)
+
 	staticFS, err := web.Dist()
 	if err != nil {
 		return fmt.Errorf("load embedded frontend: %w", err)
 	}
 
 	srv := &http.Server{
-		Addr:              cfg.ListenAddr(),
-		Handler:           httpapi.New(cfg, database, staticFS),
+		Addr: cfg.ListenAddr(),
+		Handler: httpapi.New(httpapi.Deps{
+			Config:   cfg,
+			DB:       database,
+			Static:   staticFS,
+			YouTube:  ytClient,
+			Sync:     syncMgr,
+			Backfill: backfillMgr,
+			Search:   searchMgr,
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
