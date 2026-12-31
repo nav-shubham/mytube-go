@@ -215,6 +215,7 @@
 								class={['channel-avatar', { playlist: s.type === 'playlist' }]}
 								src={s.thumbnail}
 								alt=""
+								referrerpolicy="no-referrer"
 							/>
 						{:else}
 							<span style="width: 22px; text-align: center; color: var(--text-muted);">

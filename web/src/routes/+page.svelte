@@ -321,7 +321,7 @@
 		return `reason-${r.toLowerCase().replace(/\s+/g, '-')}`;
 	}
 
-	let lastURLKey = '';
+	let lastURLKey: string | null = null;
 	$effect(() => {
 		const sp = page.url.searchParams;
 		const key = sp.toString();
@@ -423,7 +423,7 @@
 						onclick={() => selectPlaylist(pl.id)}
 					>
 						{#if pl.thumbnail}
-							<img class="channel-avatar playlist" src={pl.thumbnail} alt="" loading="lazy" />
+							<img class="channel-avatar playlist" src={pl.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" />
 						{:else}
 							<span class="channel-avatar playlist"></span>
 						{/if}
@@ -451,7 +451,7 @@
 							onclick={() => selectChannel(ch.id)}
 						>
 							{#if ch.thumbnail}
-								<img class="channel-avatar" src={ch.thumbnail} alt="" loading="lazy" />
+								<img class="channel-avatar" src={ch.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" />
 							{:else}
 								<span class="channel-avatar"></span>
 							{/if}
@@ -616,6 +616,7 @@
 									src={video.thumbnail || '/placeholder.svg'}
 									alt={video.title}
 									loading="lazy"
+									referrerpolicy="no-referrer"
 								/>
 							</a>
 							{#if video.live_status === 'live'}
@@ -670,7 +671,7 @@
 								onclick={() => selectChannel(video.channel_id)}
 							>
 								{#if video.channel_thumbnail}
-									<img class="channel-avatar-sm" src={video.channel_thumbnail} alt="" loading="lazy" />
+									<img class="channel-avatar-sm" src={video.channel_thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" />
 								{:else}
 									{(video.channel_title || 'Y')[0]}
 								{/if}

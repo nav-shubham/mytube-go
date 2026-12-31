@@ -297,7 +297,7 @@
 							<tr>
 								<td>
 									<div style="display: flex; align-items: center; gap: 10px;">
-										{#if ch.thumbnail}<img class="table-avatar" src={ch.thumbnail} alt="" />{:else}<div class="table-avatar"></div>{/if}
+										{#if ch.thumbnail}<img class="table-avatar" src={ch.thumbnail} alt="" referrerpolicy="no-referrer" />{:else}<div class="table-avatar"></div>{/if}
 										<div>
 											<a href="/?channel={encodeURIComponent(ch.id)}" style="font-weight: 600;">{ch.title}</a>
 											<div style="font-size: 0.76rem; color: var(--text-muted);">{ch.handle || ch.id}</div>
@@ -352,7 +352,7 @@
 							<tr>
 								<td>
 									<div style="display: flex; align-items: center; gap: 10px;">
-										{#if pl.thumbnail}<img class="table-avatar rect" src={pl.thumbnail} alt="" />{:else}<div class="table-avatar rect"></div>{/if}
+										{#if pl.thumbnail}<img class="table-avatar rect" src={pl.thumbnail} alt="" referrerpolicy="no-referrer" />{:else}<div class="table-avatar rect"></div>{/if}
 										<div>
 											<a href="/?playlist={encodeURIComponent(pl.id)}" style="font-weight: 600;">{pl.title}</a>
 											<div style="font-size: 0.74rem; color: var(--text-muted);">{pl.id}</div>
@@ -405,7 +405,7 @@
 							<tr>
 								<td>
 									<div style="display: flex; align-items: center; gap: 10px;">
-										<img class="table-avatar rect" style="width: 60px;" src={v.thumbnail || '/placeholder.svg'} alt="" />
+										<img class="table-avatar rect" style="width: 60px;" src={v.thumbnail || '/placeholder.svg'} alt="" referrerpolicy="no-referrer" />
 										<a href="/watch/{v.id}" style="font-weight: 600;">{v.title}</a>
 									</div>
 								</td>

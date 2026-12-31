@@ -273,7 +273,7 @@
 							<div class="end-screen-grid">
 								{#each endScreenSuggestions as item (item.id)}
 									<a href={queueHref(item.id)} class="end-screen-card">
-										<img src={item.thumbnail || '/placeholder.svg'} alt={item.title} />
+										<img src={item.thumbnail || '/placeholder.svg'} alt={item.title} referrerpolicy="no-referrer" />
 										<div class="end-screen-card-title">{item.title}</div>
 										<div style="font-size: 0.72rem; color: var(--text-secondary);">{item.channel_title}</div>
 									</a>
@@ -305,7 +305,7 @@
 				<div class="watch-channel-info">
 					<a href="/?channel={encodeURIComponent(video.channel_id)}">
 						{#if video.channel_thumbnail}
-							<img class="watch-channel-avatar" src={video.channel_thumbnail} alt={video.channel_title} />
+							<img class="watch-channel-avatar" src={video.channel_thumbnail} alt={video.channel_title} referrerpolicy="no-referrer" />
 						{:else}
 							<div class="watch-channel-avatar">{(video.channel_title || 'Y')[0]}</div>
 						{/if}
@@ -427,7 +427,7 @@
 							>
 								<span class="queue-item-index">{idx + 1}</span>
 								<div class="mini-thumb-wrapper" style="width: 84px;">
-									<img class="mini-thumb" src={item.thumbnail || '/placeholder.svg'} alt="" loading="lazy" />
+									<img class="mini-thumb" src={item.thumbnail || '/placeholder.svg'} alt="" loading="lazy" referrerpolicy="no-referrer" />
 									{#if item.duration_seconds > 0}
 										<span class="duration-badge" style="font-size: 0.64rem; padding: 1px 3px;">
 											{formatDuration(item.duration_seconds)}
@@ -452,7 +452,7 @@
 					{#each moreFromChannel as item (item.id)}
 						<a href="/watch/{item.id}" class="mini-video-card">
 							<div class="mini-thumb-wrapper">
-								<img class="mini-thumb" src={item.thumbnail || '/placeholder.svg'} alt={item.title} loading="lazy" />
+								<img class="mini-thumb" src={item.thumbnail || '/placeholder.svg'} alt={item.title} loading="lazy" referrerpolicy="no-referrer" />
 								{#if item.duration_seconds > 0}
 									<div class="duration-badge" style="font-size: 0.64rem; padding: 1px 4px;">
 										{formatDuration(item.duration_seconds)}
@@ -479,7 +479,7 @@
 					{#each latestOther as item (item.id)}
 						<a href="/watch/{item.id}" class="mini-video-card">
 							<div class="mini-thumb-wrapper">
-								<img class="mini-thumb" src={item.thumbnail || '/placeholder.svg'} alt={item.title} loading="lazy" />
+								<img class="mini-thumb" src={item.thumbnail || '/placeholder.svg'} alt={item.title} loading="lazy" referrerpolicy="no-referrer" />
 								{#if item.duration_seconds > 0}
 									<div class="duration-badge" style="font-size: 0.64rem; padding: 1px 4px;">
 										{formatDuration(item.duration_seconds)}
