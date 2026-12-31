@@ -30,4 +30,4 @@ install -m 0755 "${TMPDIR}/${ASSET}" "$DEST"
 
 echo "Installed MyTube to ${DEST}"
 echo "Version: $("$DEST" version 2>/dev/null || echo 'unknown')"
-echo "Note: Set MYTUBE_DATA_DIR if your data folder is not /mnt/d/mytube-data."
+echo "Note: Set MYTUBE_DATA_DIR if your data folder is not /mnt/d/ToolData/mytube."

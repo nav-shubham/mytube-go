@@ -28,9 +28,9 @@ type Config struct {
 // DefaultDataDir returns the shared default data directory for the current OS.
 func DefaultDataDir() string {
 	if runtime.GOOS == "windows" {
-		return `D:\mytube-data`
+		return `D:\ToolData\mytube`
 	}
-	return "/mnt/d/mytube-data"
+	return "/mnt/d/ToolData/mytube"
 }
 
 // DBPath returns the SQLite database path inside DataDir.

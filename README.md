@@ -4,7 +4,7 @@ Fast, single-user local YouTube feed for Linux and Windows showing only the chan
 
 ## Data Directory
 
-Set `MYTUBE_DATA_DIR` (defaults to `/mnt/d/mytube-data` on Linux and `D:\mytube-data` on Windows).
+Set `MYTUBE_DATA_DIR` (defaults to `/mnt/d/ToolData/mytube` on Linux and `D:\ToolData\mytube` on Windows).
 At normal startup, MyTube **refuses to start** if the data directory or `mytube.db` is missing or read-only (for example if `D:` is not mounted).
 
 To create a fresh database explicitly:

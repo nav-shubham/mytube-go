@@ -36,7 +36,7 @@ try {
     Copy-Item -Path (Join-Path $TempDir $Asset) -Destination $Dest -Force
 
     Write-Host "Installed MyTube to $Dest"
-    Write-Host "Note: Set MYTUBE_DATA_DIR if your data folder is not D:\mytube-data."
+    Write-Host "Note: Set MYTUBE_DATA_DIR if your data folder is not D:\ToolData\mytube."
 } finally {
     Remove-Item -Path $TempDir -Recurse -Force -ErrorAction SilentlyContinue
 }
